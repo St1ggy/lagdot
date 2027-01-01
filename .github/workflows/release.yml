@@ -65,7 +65,7 @@ jobs:
           RUST_TARGET: ${{ matrix.target }}
         shell: bash
         run: |
-          cargo install cargo-about --version 0.9.3 --locked
+          cargo install cargo-about --version 0.9.3 --locked --features cli
           notices="$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt"
           cargo about generate --locked --target "$RUST_TARGET" \
             --output-file "$notices" scripts/licenses.hbs

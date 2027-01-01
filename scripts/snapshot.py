@@ -48,7 +48,6 @@ impl Monitor {
 WAVE_CHECK = r"""
 pub(super) fn assert_wave_color_transition(palette: Palette, mtm: MainThreadMarker) {
     let view = PlotView::new(rect(0.0, 0.0, INNER, PLOT_HEIGHT), mtm);
-    background(&view, 0.0, palette.inset);
     let mut cycle = Cycle::default();
     let reply = Sample::Reply((BOTTOM - ECG_MID) / AMPLITUDE);
     let now = Instant::now();
@@ -72,7 +71,14 @@ pub(super) fn assert_wave_color_transition(palette: Palette, mtm: MainThreadMark
     let blue = color(palette.active).redComponent();
     let red = color(palette.error).redComponent();
     let tint = |point: NSPoint| {
-        let pixel = bitmap.colorAtX_y((point.x * x_scale).floor() as isize, y).unwrap();
+        let x = (point.x * x_scale).floor() as isize;
+        // Use the most covered pixel near the centerline. The transparent fixture lets
+        // the hue be measured independently of antialiasing and the runner's backing scale.
+        let pixel = (y - 1..=y + 1)
+            .filter_map(|row| bitmap.colorAtX_y(x, row))
+            .max_by(|a, b| a.alphaComponent().total_cmp(&b.alphaComponent()))
+            .unwrap();
+        assert!(pixel.alphaComponent() > 0.45, "Wave stroke missing at {point:?}");
         let component = pixel.colorUsingColorSpace(&space).unwrap().redComponent();
         (component - blue) / (red - blue)
     };
@@ -83,7 +89,8 @@ pub(super) fn assert_wave_color_transition(palette: Palette, mtm: MainThreadMark
         assert!((outgoing - incoming).abs() < 0.1, "Wave exit tint at {fraction}: {outgoing}");
     }
     let spiral = points[1].spiral.as_ref().unwrap();
-    assert!((tint(spiral.point(0.5)) - 1.0).abs() < 0.1, "Wave spiral should stay red");
+    let center = tint(spiral.point(0.5));
+    assert!((center - 1.0).abs() < 0.1, "Wave spiral should stay red: {center}");
 }
 """
 
