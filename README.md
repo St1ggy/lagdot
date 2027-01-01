@@ -1,34 +1,41 @@
 # LagDot
 
-Live ping in the macOS menu bar. LagDot measures ICMP round-trip time to a domain or IP address and shows latency, timeouts, and packet loss.
+**Live ping in your Mac’s menu bar.** Watch ICMP latency, timeouts, and packet loss for a domain or IP address.
 
-<p>
-  <img src="docs/images/minimal.png" width="294" alt="LagDot in light mode: Minimal view with the current latency and run maximum">
-  <img src="docs/images/pulse.png" width="334" alt="LagDot in dark mode: Pulse view with a Wave chart and packet loss statistics">
-</p>
+[![Current stable version](https://img.shields.io/github/v/release/St1ggy/lagdot?label=stable)](https://github.com/St1ggy/lagdot/releases/latest)
+[![CI status](https://github.com/St1ggy/lagdot/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/St1ggy/lagdot/actions/workflows/ci.yml)
+[![Release build status](https://github.com/St1ggy/lagdot/actions/workflows/release.yml/badge.svg)](https://github.com/St1ggy/lagdot/actions/workflows/release.yml)
 
-## Build and run
+## Download
 
-Requires macOS 14+, Rust 1.85+, and the Xcode Command Line Tools.
+**macOS 14 or later** · [Apple silicon](https://github.com/St1ggy/lagdot/releases/latest/download/LagDot-macos-arm64.zip) · [Intel](https://github.com/St1ggy/lagdot/releases/latest/download/LagDot-macos-x86_64.zip)
+
+Unzip the download and move `LagDot.app` to Applications. The app is ad-hoc signed and isn’t notarized by Apple. You can also build from source.
+
+[Latest release notes](https://github.com/St1ggy/lagdot/releases/latest) · [SHA-256 checksums](https://github.com/St1ggy/lagdot/releases/latest/download/SHA256SUMS.txt) · [All releases](https://github.com/St1ggy/lagdot/releases)
+
+| Minimal | Pulse |
+| :---: | :---: |
+| <img src="docs/images/minimal.png" width="294" alt="Minimal view showing current latency and the maximum for this run"> | <img src="docs/images/pulse.png" width="334" alt="Pulse view showing a Wave chart and packet loss statistics"> |
+
+Click the menu bar indicator, enter a domain, URL, or IP, and press **Start**. Bookmark targets you check often. Switch to **Pulse** for history and stats in Bars, ECG, or Wave view.
+
+## Build and test
+
+Requires Rust 1.85+ and the Xcode Command Line Tools. The offscreen UI checks also need Python 3.
 
 ```sh
 sh scripts/bundle.sh
 open target/LagDot.app
-```
-
-Click the menu bar indicator, enter a domain, URL, or IP, then press **Start**. For a URL, LagDot pings the host. **Minimal** shows the current latency and run peak; **Pulse** adds recent statistics and a Bars, ECG, or Wave chart.
-
-Use the bookmark icon in the address field to save and switch between targets. Settings include the ping interval, packet size, timeout, chart history, and launch at login.
-
-## Tests
-
-```sh
 cargo test --locked
-python3 scripts/snapshot.py  # Offscreen UI checks and screenshots; requires Python 3
+python3 scripts/snapshot.py
 ```
 
-For a live check against your own Mac: `cargo test --locked monitor_reads_ipv4_and_ipv6_loopback_replies -- --ignored`.
+<details>
+<summary>Release process</summary>
 
-## License
+Set the same version in `Cargo.toml` and `macos/Info.plist`, update `Cargo.lock`, and push a matching `vX.Y.Z` tag. GitHub Actions tests and builds both architectures, then publishes the archives and checksums together. The stable badge and download links follow GitHub’s latest release.
 
-[MIT](LICENSE)
+</details>
+
+[MIT license](LICENSE)

@@ -1,0 +1,127 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable tag to rebuild (for example v0.1.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RUSTUP_TOOLCHAIN: stable
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+            target: aarch64-apple-darwin
+          - arch: x86_64
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal
+      - name: Verify the release version
+        shell: bash
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Stable release tags must use the form vX.Y.Z."
+            exit 1
+          fi
+          version=$(cargo metadata --locked --no-deps --format-version 1 |
+            jq -er '.packages[] | select(.name == "lagdot") | .version')
+          bundle_version=$(/usr/bin/plutil -extract CFBundleShortVersionString raw macos/Info.plist)
+          if [[ "$RELEASE_TAG" != "v$version" || "$version" != "$bundle_version" ]]; then
+            echo "::error::Tag $RELEASE_TAG, Cargo version $version and bundle version $bundle_version must match."
+            exit 1
+          fi
+      - name: Run tests
+        run: cargo test --locked
+      - name: Bundle and archive the app
+        env:
+          ARCH: ${{ matrix.arch }}
+          RUST_TARGET: ${{ matrix.target }}
+        shell: bash
+        run: |
+          cargo install cargo-about --version 0.9.3 --locked
+          notices="$RUNNER_TEMP/THIRD-PARTY-NOTICES.txt"
+          cargo about generate --locked --target "$RUST_TARGET" \
+            --output-file "$notices" scripts/licenses.hbs
+          sh scripts/bundle.sh "$notices"
+          app=target/LagDot.app
+          test "$(lipo -archs "$app/Contents/MacOS/lagdot")" = "$ARCH"
+          codesign --verify --strict --verbose=2 "$app"
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/LagDot-macos-$ARCH.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lagdot-macos-${{ matrix.arch }}
+          path: dist/LagDot-macos-${{ matrix.arch }}.zip
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    name: Publish stable release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: lagdot-macos-*
+          merge-multiple: true
+          path: dist
+      - name: Upload archives and publish
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          tag="$RELEASE_TAG"
+          assets=(LagDot-macos-arm64.zip LagDot-macos-x86_64.zip)
+          sha256sum "${assets[@]}" > SHA256SUMS.txt
+          assets+=(SHA256SUMS.txt)
+
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            if [[ "$draft" == "false" ]]; then
+              published=$(gh release view "$tag" --json assets --jq '.assets[].name')
+              for asset in "${assets[@]}"; do
+                grep -Fxq -- "$asset" <<< "$published"
+              done
+              echo "The release is already published with all expected assets."
+              exit 0
+            fi
+          else
+            gh release create "$tag" --verify-tag --draft --generate-notes --title "LagDot $tag" \
+              --notes "macOS 14+ builds for Apple silicon and Intel, with SHA-256 checksums. The app is ad-hoc signed and not notarized."
+          fi
+
+          gh release upload "$tag" --clobber "${assets[@]}"
+          gh release edit "$tag" --draft=false
+          url=$(gh release view "$tag" --json url --jq .url)
+          printf 'Published [LagDot %s](%s) for Apple silicon and Intel.\n' "$tag" "$url" >> "$GITHUB_STEP_SUMMARY"
